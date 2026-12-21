@@ -677,19 +677,61 @@ def _drm_vendor_makes(root: str = "/sys/class/drm") -> set[str]:
 
 
 def wsl_amd_note(backend: str | None, dev_root: str = "/dev", wsl: bool | None = None) -> str | None:
-    """Under WSL (the GPU is reached through /dev/dxg, there is no /dev/kfd) the Linux AMD (HIP) engines hang: librocdxg 1.2.2
-    never completes a barrier-AND packet, so the first GPU command never returns. A plain sentence with one next step for that
-    case, else None. A warning only: the caller goes on (recommend, never force)."""
+    """Under WSL the AMD (HIP) engines run through the modern driver stack: the GPU is reached by /dev/dxg and the driver
+    library librocdxg. When that stack is usable (librocdxg findable and HSA_ENABLE_DXG_DETECTION=1) there is nothing to say.
+    When it is not, a plain sentence with one next step — a recommendation, never a refusal. A native Linux box (/dev/kfd
+    present) is never the WSL path and is not touched."""
     if backend != "hip":
         return None
     if wsl is None:
         import platform
         import sys
         wsl = sys.platform.startswith("linux") and "microsoft" in platform.uname().release.lower()
-    if not wsl or not Path(dev_root, "dxg").exists() or Path(dev_root, "kfd").exists():
-        return None
-    return ("The AMD engines do not run under WSL yet: the driver layer WSL uses for the card never finishes a GPU command, so the engine "
-            "would hang at its first step. Use the Strata app or Terminal for Windows, which run the AMD engine directly.")
+    if not wsl or Path(dev_root, "kfd").exists():
+        return None                                          # native Linux, or a /dev/kfd means the native driver
+    if not Path(dev_root, "dxg").exists():
+        return None                                          # not the WSL GPU bridge: nothing to say
+    if not _librocdxg_present():
+        return ("The AMD engines cannot run under WSL: the driver library librocdxg is not installed. Install the ROCm SDK "
+                "with WSL support, or use the Strata app or Terminal for Windows.")
+    if os.environ.get("HSA_ENABLE_DXG_DETECTION") != "1":
+        return ("The AMD engines may not detect the GPU under WSL: HSA_ENABLE_DXG_DETECTION is not set to 1. Add "
+                "export HSA_ENABLE_DXG_DETECTION=1 to your .bashrc or .envrc.")
+    return None
+
+
+def _librocdxg_present(environ=None) -> bool:
+    """Whether the WSL driver library librocdxg is findable: the ROCm SDK's lib folder (ROCM_PATH, HIP_PATH, /opt/rocm), the WSL
+    system lib folder (/usr/lib/wsl/lib), and every folder on LD_LIBRARY_PATH. Read-only; nothing is run. STRATA_ROCM_LIB_DIRS
+    and STRATA_WSL_LIB_DIRS replace the fixed folders (an empty value skips them), so a test can point the probe somewhere else."""
+    environ = os.environ if environ is None else environ
+    dirs: list[Path] = []
+    for name in ("ROCM_PATH", "HIP_PATH"):
+        root = environ.get(name)
+        if root:
+            dirs.append(Path(root) / "lib")
+    for entry in _env_dirs(environ, "STRATA_ROCM_LIB_DIRS", ("/opt/rocm/lib",)):
+        dirs.append(entry)
+    for entry in _env_dirs(environ, "STRATA_WSL_LIB_DIRS", ("/usr/lib/wsl/lib",)):
+        dirs.append(entry)
+    for entry in environ.get("LD_LIBRARY_PATH", "").split(os.pathsep):
+        if entry:
+            dirs.append(Path(entry))
+    for d in dirs:
+        try:
+            if any(d.glob("librocdxg*")):
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def _env_dirs(environ, name: str, defaults: tuple[str, ...]) -> list[Path]:
+    """The folders the env var `name` names (os.pathsep-separated); an empty value skips them, an unset value uses `defaults`."""
+    value = environ.get(name)
+    if value is None:
+        return [Path(d) for d in defaults]
+    return [Path(p) for p in value.split(os.pathsep) if p]
 
 
 #: The most own memory an integrated GPU reports: its BIOS carve-out (a Raphael iGPU reported 512 MiB, #4971). A card below this is not the one this

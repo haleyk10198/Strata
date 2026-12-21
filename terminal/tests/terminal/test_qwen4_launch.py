@@ -706,6 +706,59 @@ class Quants(unittest.TestCase):
                 self.assertIsNone(cfg2)
                 self.assertIn(F.gguf_trunk_view(b), problems2[0])
 
+    def test_adopt_accepts_the_repos_own_shard_2_name_for_a_gsq_rco_build(self):
+        """The ISTA-DASLab repo keeps its PLE table as the quant's own second shard; a folder with the repo's names is complete as it stands (adopt takes it), and the pinned table name stays first."""
+        b = "GSQ-RCO-IQ3_XXS"
+        pinned = F.gguf_files(b)["shard2"][0]
+        own = F.gguf_shard2_names(b)[1]
+        self.assertEqual(pinned, "Qwen4-35B-A3B-UD-Q6_K_XL-00002-of-00002.gguf")                     # the table under the name it always had
+        self.assertEqual(own, "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf")                  # the repo's own shard 2 name, derived from shard 1
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            folder = td / "models" / FAM
+            folder.mkdir(parents=True)
+            (folder / F.gguf_trunk_view(b)).write_bytes(b"x")
+            (folder / own).write_bytes(b"x")                                                        # the repo's own shard 2 name, nothing else
+            tag = F.model_key(b)
+            tok = td / "packs" / tag / "tokenizer"
+            tok.mkdir(parents=True)
+            (tok / "tokenizer.json").write_text("{}", encoding="utf-8")
+            cfg, problems = adopt.plan(family=FAM, model=b, model_dir=folder, data_dir=td, src=td, context=131072, kv=None, model_name=tag, family_def={}, log=td / "x.log", backend="hip", pack_name=tag)
+            self.assertEqual(problems, [])
+            self.assertEqual(value(cfg["args"], "--ple-gguf"), str(folder / own))
+            self.assertEqual(F.build_of_config(cfg), b)
+            (folder / own).unlink()
+            cfg2, problems2 = adopt.plan(family=FAM, model=b, model_dir=folder, data_dir=td, src=td, context=131072, kv=None, model_name=tag, family_def={}, log=td / "x.log", backend="hip", pack_name=tag)
+            self.assertIsNone(cfg2)
+            self.assertIn(pinned, problems2[0])                                                    # nothing there: the message still names the pinned table
+
+    def test_a_shard_file_as_model_path_adopts_from_its_folder(self):
+        """A person (or the app) can name one GGUF shard: `--model-path` with the shard file. The folder around it holds the trunk view, the
+        repo's own shard 2 and the tokenizer pack, so the runner adopts from the folder and never says the prepared files are missing."""
+        from tests.terminal.launch_support import Home, catalog
+        b = "GSQ-RCO-IQ3_XXS"
+        with Home() as h, mock.patch("strata_control.engine_component.detect_backend", lambda environ=None: ("hip", "test")):
+            folder = h.base / "my-models"
+            folder.mkdir()
+            shard1 = folder / F.gguf_files(b)["shard1"][0]
+            shard1.write_bytes(b"x")
+            (folder / F.gguf_trunk_view(b)).write_bytes(b"x")
+            (folder / F.gguf_shard2_names(b)[1]).write_bytes(b"x")                                # the repo's own shard 2 name
+            tag = F.model_key(b)
+            tok = h.base / "data" / "packs" / tag / "tokenizer"
+            tok.mkdir(parents=True)
+            (tok / "tokenizer.json").write_text("{}", encoding="utf-8")
+            s = S.LaunchSettings(family=FAM, model=b, model_path=str(shard1), data_dir=str(h.base / "data"), context=131072)
+            r = R.Runner(s, catalog=catalog(root=h.base / "install"), emit=lambda e: None)
+            path = r.adopt_prepared_files("no AMD GPU Strata can use")
+            self.assertIsNotNone(path)
+            cfg = R.read_config(path)
+            self.assertEqual(value(cfg["args"], "--native"), str(folder / F.gguf_trunk_view(b)))
+            self.assertEqual(value(cfg["args"], "--ple-gguf"), str(folder / F.gguf_shard2_names(b)[1]))
+            self.assertEqual(cfg["tokenizer"], str(tok))
+            self.assertEqual(cfg["backend"], "hip")
+            self.assertTrue(r.notices and "wrote the run settings itself" in r.notices[0])
+
     def test_the_notices_name_the_quant_and_size_the_memory_per_quant(self):
         for b in F.GGUF_BUILDS:
             out = S.check_qwen4(S.LaunchSettings(family=FAM, model=b, ple="q8"), vram_gb=24, ram_gb=64, vendor="nvidia", cards=self.CARD)

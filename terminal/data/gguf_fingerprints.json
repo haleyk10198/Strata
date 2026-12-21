@@ -419,6 +419,27 @@
   ],
   "repo": "unsloth/Qwen3.8-Flash-Next-GGUF"
  },
+ "qwen4-35b-a3b/GSQ-RCO-IQ3_XXS": {
+  "arch": "qwen4exp",
+  "tensors": 912,
+  "bytes": 37287394816,
+  "expert_bytes": {
+   "IQ1_M": 117440512,
+   "IQ2_S": 1891631104,
+   "IQ2_XS": 698351616,
+   "IQ2_XXS": 761266176,
+   "IQ3_S": 7612661760,
+   "IQ3_XXS": 1027604480,
+   "Q4_K": 452984832
+  },
+  "experts_bpw": 3.044,
+  "bpw": 5.291,
+  "files": [
+   "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+   "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf"
+  ],
+  "repo": "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF"
+ },
  "unsloth/UD-IQ4_XS-v31": {
   "arch": "qwen4exp",
   "tensors": 1224,

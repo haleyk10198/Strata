@@ -2694,6 +2694,18 @@ def gguf_run_env(build=None) -> dict[str, str]:
 RUN_ENV_KEYS = frozenset(k for _row in GGUF_QUANTS.values() for k in (_row.get("run_env") or {}))
 
 
+def gguf_shard2_names(build=None) -> list[str]:
+    """The local names a folder's shard 2 (the PLE table) can have for this build, the pinned one first.  The second is the repo's own shard 2 name (shard 1's "-0000N-of-M" with N bumped by one: the
+    GSQ-RCO files carry their PLE table as their own second shard, same bytes as the pinned table, so a folder that keeps the repo's names is complete as it stands).  One name for every build today."""
+    pinned = gguf_files(build)["shard2"][0]
+    first = gguf_files(build)["shard1"][0]
+    m = re.search(r"-(\d+)-of-(\d+)\.gguf$", first)
+    own = None
+    if m and int(m.group(1)) + 1 <= int(m.group(2)):
+        own = first[: m.start()] + f"-{int(m.group(1)) + 1:0{len(m.group(1))}d}-of-{m.group(2)}.gguf"
+    return [pinned] + ([own] if own and own != pinned else [])
+
+
 def gguf_ple_files_of(build=None) -> list[tuple]:
     """Every PLE table file the engine reads for this build, the pinned one first: [(name, bytes, sha256)] (the row's "ple" shard, then its "ple_extra" tables)."""
     q = _quant(build)

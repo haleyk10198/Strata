@@ -15,6 +15,23 @@ import sys
 NO_BACKTRACE = "GGML_NO_BACKTRACE"
 DEVELOPER_SWITCH = "STRATA_BACKTRACE"
 
+#: The engine package's own library folders go FIRST on the search path by default (the GPU runtime libraries ship beside the
+#: binary). An engine bundle that carries an OLDER runtime than the environment's ROCm stack crashes on the mismatched pair
+#: (measured on WSL2: an HSA 23.0.0 bundle beside a librocdxg 1.1.0 driver died with heap corruption in the first allocators).
+#: STRATA_LIB_DIRS_FIRST set to anything but empty / 0 / no / off / false keeps the inherited LD_LIBRARY_PATH FIRST, so the
+#: environment's ROCm stack shadows the bundle. Off by default: the release path is unchanged.
+LIB_DIRS_FIRST = "STRATA_LIB_DIRS_FIRST"
+
+
+def inherited_lib_path_first(env: dict | None = None) -> bool:
+    """Whether the caller's own LD_LIBRARY_PATH / PATH search order wins over the config's library folders
+    (STRATA_LIB_DIRS_FIRST on in `env` or this process's environment)."""
+    for source in (env, os.environ):
+        value = str((source or {}).get(LIB_DIRS_FIRST, "")).strip().lower()
+        if value and value not in ("0", "no", "off", "false"):
+            return True
+    return False
+
 #: glibc gives every thread that allocates its own memory arena, up to eight per core; a server that starts a thread per request keeps a
 #: little of each. Measured on the serve soak (l620, 120 min, same head, engine and schedule): server RSS 312 MiB and +4.5 %/h by default,
 #: 252 MiB and +0.69 %/h with MALLOC_ARENA_MAX=2. A person never sets environment variables, so Control sets it where it starts the server

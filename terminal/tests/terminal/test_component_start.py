@@ -213,6 +213,28 @@ class ComponentStart(unittest.TestCase):
             server.with_component_engine({"exe": "component:strata-engine", "backend": FAMILY})
         self.assertEqual(caught.exception.code, 5)
 
+    def test_strata_lib_dirs_first_puts_the_environment_before_the_package_folder(self):
+        """An engine bundle whose HSA is older than the environment's ROCm stack crashes on the mismatched pair
+        (measured on WSL2). With STRATA_LIB_DIRS_FIRST on, the inherited LD_LIBRARY_PATH stays FIRST so the
+        environment's stack shadows the bundle; off (the default) the package-folder-first order is unchanged."""
+        from serve import server
+        folder = install_fake_engine(self.components)
+        other = self.root / "other"          # child_env keeps only folders that exist
+        other.mkdir()
+        cfg = server.with_component_engine({"exe": "component:strata-engine", "backend": FAMILY, "lib_dirs": [str(other)]})
+        var = "PATH" if WINDOWS else "LD_LIBRARY_PATH"
+        own = str(self.root / "venv-lib")
+        (self.root / "venv-lib").mkdir()
+        with mock.patch.dict(os.environ, {var: own}):
+            self.assertTrue(server.child_env(cfg)[var].startswith(str(folder)), "off by default: the package folder stays first")
+        with mock.patch.dict(os.environ, {var: own, "STRATA_LIB_DIRS_FIRST": "1"}):
+            env = server.child_env(cfg)
+            self.assertTrue(env[var].startswith(own), "the switch on: the inherited path stays first")
+            self.assertTrue(env[var].endswith(os.pathsep + str(folder) + os.pathsep + str(other)))
+        for value in ("0", "no", "off", "false", ""):
+            with mock.patch.dict(os.environ, {var: own, "STRATA_LIB_DIRS_FIRST": value}):
+                self.assertTrue(server.child_env(cfg)[var].startswith(str(folder)), f"{value!r} keeps the default order")
+
     def test_a_picture_reader_path_from_an_older_engine_folder_follows_the_installed_package(self):
         """After an engine update the folder name changes; the run config's absolute vision exe must not stop the server."""
         from serve import server

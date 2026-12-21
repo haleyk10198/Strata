@@ -201,7 +201,10 @@ request: [SOURCE_INSTALL.md](SOURCE_INSTALL.md#build-from-git-on-linux-to-try-a-
   `/opt/cuda*`.
 - **WSL** works (Ubuntu 24.04 tested) with one limit. The NVIDIA driver pins only about 1 GB there, so KV streaming
   (`--kv-resident`) is off, the KV cache stays in VRAM and experts are copied from unpinned RAM, which makes prompts
-  slower than on native Linux.
+  slower than on native Linux. The AMD (HIP) engines also run under WSL2, through `/dev/dxg` and `librocdxg` (measured on an
+  RX 6950 XT: 60+ tok/s, `librocdxg` 1.1.0); Strata checks that stack and says what is missing in one plain sentence
+  (see [AMD_HIP.md](AMD_HIP.md#wsl2-the-amd-engines-under-windows-subsystem-for-linux-2)). The NVIDIA ~1 GB pin limit and
+  `--kv-resident` off apply there too.
 
 ---
 

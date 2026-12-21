@@ -1,8 +1,10 @@
-"""The Linux AMD (HIP) engines hang under WSL (/dev/dxg present, /dev/kfd absent: librocdxg never completes a barrier-AND packet).
-Setup and launch say so in plain words with one next step, as a warning, and never refuse."""
+"""Under WSL the AMD (HIP) engines run through the modern driver stack (/dev/dxg + librocdxg). When that stack is usable
+(librocdxg findable and HSA_ENABLE_DXG_DETECTION=1) there is nothing to say; when it is not, a plain sentence with one
+next step — a recommendation, never a refusal."""
 
 from __future__ import annotations
 
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -21,11 +23,48 @@ def dev(root: str, dxg: bool = True, kfd: bool = False) -> str:
 
 
 class WslAmdNote(unittest.TestCase):
-    def test_wsl_with_dxg_and_no_kfd_on_hip_gets_one_plain_sentence_with_a_next_step(self):
+    def test_wsl_with_librocdxg_and_hsa_detection_is_silent(self):
+        """The modern driver stack is usable (librocdxg findable, HSA_ENABLE_DXG_DETECTION=1): nothing to say."""
         with tempfile.TemporaryDirectory() as d:
-            note = ec.wsl_amd_note("hip", dev(d), wsl=True)
-        self.assertIn("do not run under WSL yet", note)
+            rocm = Path(d) / "rocm"
+            (rocm / "lib").mkdir(parents=True)
+            (rocm / "lib" / "librocdxg.so.1").touch()
+            with mock.patch.dict(os.environ, {"ROCM_PATH": str(rocm), "HSA_ENABLE_DXG_DETECTION": "1"}):
+                note = ec.wsl_amd_note("hip", dev(d), wsl=True)
+        self.assertIsNone(note)
+
+    def test_wsl_missing_librocdxg_gets_one_plain_sentence_with_a_next_step(self):
+        with tempfile.TemporaryDirectory() as d:
+            rocm = Path(d) / "rocm"
+            (rocm / "lib").mkdir(parents=True)             # an empty ROCm lib: no librocdxg anywhere the probe looks
+            with mock.patch.dict(os.environ, {"ROCM_PATH": str(rocm), "HIP_PATH": str(rocm),
+                                              "LD_LIBRARY_PATH": str(rocm / "lib"),
+                                              "STRATA_ROCM_LIB_DIRS": "", "STRATA_WSL_LIB_DIRS": "",
+                                              "HSA_ENABLE_DXG_DETECTION": "1"}):
+                note = ec.wsl_amd_note("hip", dev(d), wsl=True)
+        self.assertIn("librocdxg is not installed", note)
         self.assertIn("Windows", note)                     # the one next step: the Windows app or Terminal
+
+    def test_wsl_missing_hsa_detection_gets_one_plain_sentence_with_a_next_step(self):
+        with tempfile.TemporaryDirectory() as d:
+            rocm = Path(d) / "rocm"
+            (rocm / "lib").mkdir(parents=True)
+            (rocm / "lib" / "librocdxg.so.1").touch()
+            with mock.patch.dict(os.environ, {"ROCM_PATH": str(rocm), "HSA_ENABLE_DXG_DETECTION": ""}):
+                note = ec.wsl_amd_note("hip", dev(d), wsl=True)
+        self.assertIn("HSA_ENABLE_DXG_DETECTION is not set to 1", note)
+
+    def test_librocdxg_is_found_on_ld_library_path(self):
+        """librocdxg need not be in ROCM_PATH: a folder on LD_LIBRARY_PATH counts too."""
+        with tempfile.TemporaryDirectory() as d:
+            libdir = Path(d) / "libs"
+            libdir.mkdir()
+            (libdir / "librocdxg.so.1").touch()
+            with mock.patch.dict(os.environ, {"ROCM_PATH": str(Path(d) / "nope"),
+                                              "LD_LIBRARY_PATH": str(libdir),
+                                              "HSA_ENABLE_DXG_DETECTION": "1"}):
+                note = ec.wsl_amd_note("hip", dev(d), wsl=True)
+        self.assertIsNone(note)
 
     def test_nothing_to_say_elsewhere(self):
         with tempfile.TemporaryDirectory() as d:

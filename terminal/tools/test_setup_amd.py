@@ -672,6 +672,14 @@ class DeviceAccess(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             self.assertIsNone(setup.amd_device_access_problem(self.dev(d, kfd=False), access=lambda p, m: False))
 
+    def test_wsl2_no_kfd_but_dxg_present_is_not_this_problem(self):
+        """WSL2 reaches the GPU through /dev/dxg, not /dev/kfd: the access warning must not fire there."""
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / "dri").mkdir()
+            (root / "dxg").write_text("")                   # the WSL GPU bridge, no /dev/kfd
+            self.assertIsNone(setup.amd_device_access_problem(str(root), access=lambda p, m: False))
+
     def test_kfd_denied_names_the_fix(self):
         with tempfile.TemporaryDirectory() as d:
             msg = setup.amd_device_access_problem(self.dev(d), access=lambda p, m: not p.endswith("kfd"))
@@ -830,10 +838,13 @@ class RocmSplitLayout(unittest.TestCase):
         self.assertEqual(dirs, [str(usr / "lib64")])
 
     def test_hipcc_on_path_without_rocm_path(self):
-        """No ROCM_PATH at all (a distro package install): the hipcc on PATH names the prefix."""
+        """No usable system ROCm (a distro package install): the hipcc on PATH names the prefix.  A ROCM_PATH that
+        names a folder that is not there stands in for a machine without /opt/rocm: on a PC whose /opt/rocm has the
+        compiler and the libraries but no development files, rocm_root warns, stops and installs AMD's wheels
+        (~10 GB into the venv) instead of trying the prefix on PATH."""
         base = Path(self._tmp.name) / "nopath"
         usr = self.prefix(base / "usr")
-        with self.env(PATH=str(usr / "bin")):
+        with self.env(PATH=str(usr / "bin"), ROCM_PATH=str(Path(self._tmp.name) / "no-such-rocm")):
             root, dirs = setup.rocm_root(["gfx1100"])
         self.assertEqual(root, usr)
         self.assertEqual(dirs, [str(usr / "lib64")])

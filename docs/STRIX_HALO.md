@@ -21,7 +21,7 @@ Use the [current release](https://github.com/Niko1221/Strata/releases/latest). Y
 
 Packaged engines carry the matching hipBLASLt tuning table for gfx1151 and select it on their own. Setup recognizes `gfx1151` and
 PCI ID `1002:1586`; other integrated Radeon chips have separate support limits. Unified memory is counted once. Setup does not
-change BIOS or kernel settings. The manual Linux toolchain below is for reproduction and builds, not a prerequisite for the app. WSL is not supported: the AMD engines hang there.
+change BIOS or kernel settings. The manual Linux toolchain below is for reproduction and builds, not a prerequisite for the app. The AMD engines run under WSL2 through `/dev/dxg` and `librocdxg` (measured on an RX 6950 XT: 60+ tok/s with `librocdxg` 1.1.0); `librocdxg` 1.2.2 has a hang bug — see [AMD_HIP.md](AMD_HIP.md#wsl2-the-amd-engines-under-windows-subsystem-for-linux-2).
 
 On Windows, [STRIX_HALO_WINDOWS.md](STRIX_HALO_WINDOWS.md) has the speeds measured on 0.2.7 with Qwen IQ3_S, how memory is used and the traps.
 

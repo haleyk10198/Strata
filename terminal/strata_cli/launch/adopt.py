@@ -372,7 +372,7 @@ def plan(*, family: str, model: str, model_dir: Path, data_dir: Path, src: Path,
         from strata_control import qwen4_family
         folder = Path(model_dir)
         trunk = folder / qwen4_family.gguf_trunk_view(model)
-        shard2 = folder / qwen4_family.gguf_files(model)["shard2"][0]
+        shard2 = next((folder / n for n in qwen4_family.gguf_shard2_names(model) if (folder / n).is_file()), folder / qwen4_family.gguf_shard2_names(model)[0])
         bf16_role = qwen4_family.gguf_ple_role(model, "bf16")
         ple_word = None
         if not shard2.is_file() and bf16_role != "shard2" and (folder / qwen4_family.gguf_files(model)[bf16_role][0]).is_file():
@@ -382,7 +382,7 @@ def plan(*, family: str, model: str, model_dir: Path, data_dir: Path, src: Path,
         if not trunk.is_file():
             problems.append(f"{qwen4_family.gguf_trunk_view(model)} (the prepared view of the model) is not in {folder}: setup writes it from the two Unsloth files")
         if not shard2.is_file():
-            problems.append(f"{shard2.name} (it holds the PLE table) is not in {folder}")
+            problems.append(f"{qwen4_family.gguf_files(model)['shard2'][0]} (it holds the PLE table) is not in {folder}")
         if not any((tokenizer / n).is_file() for n in ("vocab.json", "tokenizer.json", "tiktoken.model")):
             problems.append(f"the tokenizer {tokenizer} is missing")
         if problems:

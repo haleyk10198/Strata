@@ -405,6 +405,37 @@ Merge the field into the existing config (this is not a complete run config), ch
 engine, and remove it to go back. If the engine runs in a systemd unit, limit it with `MemoryMax`, never `MemoryHigh`:
 `MemoryHigh` counts the page cache that `--mmap-experts` reads from.
 
+## WSL2 (the AMD engines under Windows Subsystem for Linux 2)
+
+Under WSL2 the GPU is reached through `/dev/dxg`, not `/dev/kfd`: the driver library `librocdxg` (part of the ROCm SDK)
+bridges the card to the Windows display driver. The engines run through that path when it is usable; a native Linux box
+(`/dev/kfd` present) is never the WSL path and is not touched.
+
+Strata checks the driver stack before it starts and says what is wrong in one plain sentence with one next step (a
+recommendation, never a refusal). It checks three things, read-only:
+
+- `/dev/dxg` is the WSL GPU bridge (present on WSL2);
+- `librocdxg` is findable — in the ROCm SDK's `lib` folder (`ROCM_PATH`, `HIP_PATH`, `/opt/rocm`), in the WSL system lib
+  folder (`/usr/lib/wsl/lib`), or on `LD_LIBRARY_PATH`;
+- `HSA_ENABLE_DXG_DETECTION=1` is exported, so the HSA runtime sees the card through DXG.
+
+When all three are in place there is nothing to say and the engine runs. When a check fails, the engine says which one and
+how to fix it, and goes on.
+
+**Measured on:** RX 6950 XT (gfx1030), WSL2 kernel `6.18.58.1-microsoft-standard-WSL2`, ROCm 10.1, `librocdxg` 1.1.0,
+llama-server 60+ tok/s. A live llama-server on this stack completed GPU commands.
+
+Driver versions matter. `librocdxg` 1.2.2 has a known bug: it never completes a barrier-AND packet, so the first GPU
+command hangs and the engine never starts. The version above (1.1.0) works. The exact set of versions that work or fail has
+not been tested here beyond 1.1.0 and 1.2.2 — treat that as unconfirmed and test a version on your card before relying on it.
+
+The plan for this work also suggested "librocdxg 1.2.3+"; the measured working version is 1.1.0 and the buggy version is
+1.2.2, so follow the measured facts and the capability probe, not a version number.
+
+WSL2 pins only about 1 GB of host memory for the DXG gpadl arena (the engine adjusts its budget for this, as on Windows;
+see [RDNA2](#rdna2-gfx1030) and [MULTI_GPU.md](MULTI_GPU.md)). The WSL2 overhead against native Linux has not been measured
+here — treat any percentage as unconfirmed until a same-day A/B is run.
+
 ## RDNA4 (gfx1201)
 
 The RX 9070 / 9070 XT and the Radeon AI PRO R9700 run the same kernels as gfx1100: wave32, 64 KiB of LDS per workgroup, the

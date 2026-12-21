@@ -381,7 +381,7 @@ from serve import qwen4_dialect  # noqa: E402
 from serve.webfiles import subtree_file as web_subtree_file  # noqa: E402
 from strata_control import engine_component  # noqa: E402
 from strata_control import tls  # noqa: E402
-from strata_control.childenv import arena_env, limit_own_arenas, quiet_crash_env  # noqa: E402
+from strata_control.childenv import arena_env, inherited_lib_path_first, limit_own_arenas, quiet_crash_env  # noqa: E402
 from strata_control import reader_room  # noqa: E402
 
 tls.install()       # #3722: image URLs and tool servers over HTTPS are checked against the operating system's certificates
@@ -4550,10 +4550,15 @@ def child_env(cfg: dict, *, offline: bool = False) -> dict:
             env["STRATA_OFFLINE"] = "1"
             env["HF_HUB_OFFLINE"] = "1"
             env["TRANSFORMERS_OFFLINE"] = "1"
+    # make this configurable by env var instead of just cfg file
     dirs = [d for d in cfg.get("lib_dirs") or [] if Path(d).is_dir()]
     if dirs:
         var = "PATH" if os.name == "nt" else "LD_LIBRARY_PATH"
-        env[var] = os.pathsep.join(dirs + ([env[var]] if env.get(var) else []))
+        # if env var provided location then no need to if else i suppose?
+        if inherited_lib_path_first(env):       # STRATA_LIB_DIRS_FIRST: the caller's own ROCm stack shadows the engine bundle (a mismatched bundle can crash the engine)
+            env[var] = os.pathsep.join(([env[var]] if env.get(var) else []) + dirs)
+        else:
+            env[var] = os.pathsep.join(dirs + ([env[var]] if env.get(var) else []))
     if cfg.get("backend") == "hip":
         hip_env_guard(env, cfg)
         note = sh_stream_warning(env, cfg)

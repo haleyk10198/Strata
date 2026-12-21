@@ -1490,8 +1490,8 @@ class Runner:
         return [self.python, str(ROOT / "strata.py"), *args]
 
     def warn_wsl_amd(self) -> None:
-        """Under WSL the Linux AMD engines hang (no /dev/kfd, librocdxg never completes a GPU command): say so plainly with one next step,
-        and go on (a warning, never a refusal)."""
+        """Under WSL the AMD engines run through /dev/dxg + librocdxg. When that driver stack is not usable (librocdxg missing or
+        HSA_ENABLE_DXG_DETECTION off), say so plainly with one next step, and go on (a recommendation, never a refusal)."""
         try:
             from strata_control import engine_component as ec
             note = ec.wsl_amd_note("hip") and ec.wsl_amd_note(ec.detect_backend()[0])    # the cheap file test first: no GPU tool is run on other systems
@@ -2680,7 +2680,7 @@ class Runner:
                             model_dir = prev_dir
                 except Exception:                            # noqa: BLE001
                     pass
-        if model_dir.is_file() and s.family not in ("inkling-2-mini", "hy4-flash", "ling-3.2-air", "nemochonk", "qwen4-35b-a3b"):
+        if model_dir.is_file() and s.family not in ("inkling-2-mini", "hy4-flash", "ling-3.2-air", "nemochonk"):
             model_dir = model_dir.parent
         try:
             backend = engine_component.detect_backend()[0]
