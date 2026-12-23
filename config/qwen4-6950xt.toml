@@ -1,0 +1,83 @@
+# qwen4-6950xt.toml
+#
+# Portable reference configuration for running Qwen4-35B-A3B on an AMD RX 6950 XT
+# (gfx1030) under WSL2 with the dxg bridge. Every path is built from environment
+# variables so the file works on any system with a different home directory or
+# layout.
+#
+# This is opt-in: Strata does not read this file automatically. Use it as a
+# reference for the environment variables and ROCm loader order that make the
+# engine work on this hardware. See docs/AMD_HIP.md for the supported-card
+# table and docs/QWEN4_35B.md for the model's engine arguments.
+#
+# Usage: load with a TOML parser, then expand the "${VAR}" placeholders with
+# os.path.expandvars() (Python) or envsubst (shell). Values fall back to the
+# documented defaults when the variable is unset:
+#
+#   ${HOME}                user home directory        (required)
+#   ${ROCM_SITE}           ROCm library root           (required for [rocm])
+#   ${HF_HOME}             Hugging Face hub cache      default: ${XDG_CACHE_HOME or ~/.cache}/huggingface
+#   ${STRATA_HOME}         Strata checkout             default: ${HOME}/strata
+#
+# The [env] and [rocm] sections describe the environment the engine child needs
+# when the AMD GPU is served through Windows' dxg bridge (/dev/dxg, no /dev/kfd).
+
+[meta]
+name = "qwen4-6950xt"
+description = "Qwen4-35B-A3B GGUF on an AMD RX 6950 XT (gfx1030) under WSL2 dxg — reference config, not auto-loaded"
+platform = "wsl2"
+version = 1
+
+[paths]
+# Strata checkout: strata.py CLI, strata_control/, serve/ and the engine tests.
+strata_home = "${STRATA_HOME}"
+
+# Model cache: the strata GGUF catalog data lives in a ".unsloth-strata" dir
+# beside the Hugging Face hub cache (HF_HOME overrides XDG_CACHE_HOME, which
+# defaults to ~/.cache).
+hf_cache = "${HF_HOME}"
+strata_cache = "${hf_cache}/.unsloth-strata"
+
+# DXG bridge libraries: librocdxg.so pairing for the engine child.
+dxg_libs = "${HOME}/.local/share/strata-dxg-libs"
+
+# Logs.
+logs = "${HOME}/.local/state/strata/logs"
+
+[model]
+family = "qwen4-35b-a3b"
+hub_repo = "ISTA-DASLab/Qwen4-35B-A3B-GGUF"
+variant = "IQ3_XXS"
+served_name = "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF:IQ3_XXS"
+gguf_file = "Qwen4-35B-A3B-GSQ-RCO-GGUF-IQ3_XXS.gguf"
+
+[hardware]
+gpu = "AMD Radeon RX 6950 XT"
+gfx = "gfx1030"
+vram_gb = 16
+gpu_indices = [0]
+
+[rocm]
+# ROCm SDK roots. Set ROCM_SITE to your ROCm installation's library root.
+# The engine child's loader order matters: the core HSA must shadow any
+# bundled HSA that crashes with librocdxg. Adjust the paths to match your
+# ROCm layout (system install or TheRock wheels in a venv).
+rocm_site = "${ROCM_SITE}"
+rocm_path = "${rocm_site}/lib"
+hip_path = "${rocm_site}/lib"
+hip_device_lib_path = "${rocm_site}/lib/llvm/amdgcn"
+rocblas_tensile_libpath = "${rocm_site}/lib/rocblas/library"
+
+# Loader order: core HSA first (shadows the engine's bundled HSA), then devel
+# (carries librocdxg), then libraries, then the WSL dxg bridge. Adjust the
+# subdirectory names to match your ROCm installation's layout.
+ld_library_path = "${rocm_site}/lib:${rocm_site}/lib:/usr/lib/wsl/lib"
+
+[env]
+# Put the environment's LD_LIBRARY_PATH before the engine's own package folder
+# so the core HSA shadows the bundle (honored by strata_control/childenv).
+STRATA_LIB_DIRS_FIRST = "1"
+# WSL2: HSA must detect the card through DXG (/dev/dxg).
+HSA_ENABLE_DXG_DETECTION = "1"
+# CUDA-style enumeration order used by Strata's hardware detection.
+CUDA_DEVICE_ORDER = "PCI_BUS_ID"

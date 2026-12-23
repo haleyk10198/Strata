@@ -1,0 +1,29 @@
+{
+  "_comment": "Reference benchmark config for Qwen4-35B-A3B IQ3_XXS on AMD RX 6950 XT (gfx1030) under WSL2 dxg. This is a portable example, not a measured result. Replace every <...> with a local path. The engine uses the dxg bridge (no /dev/kfd), so HSA detection goes through /dev/dxg. Core HSA must shadow any bundled HSA to avoid crashing with librocdxg. See config/qwen4-6950xt.toml for the full environment reference. Numbers in README.md next to this file are from actual runs.",
+  "exe": "<build-dir>/strata",
+  "backend": "hip",
+  "port": 8080,
+  "cwd": "<strata-source-tree>/terminal",
+  "args": [
+    "--pack", "<models-dir>/qwen4-35b-a3b-iq3xxs/pack",
+    "--native", "<models-dir>/qwen4-35b-a3b-iq3xxs/Qwen4-35B-A3B-GSQ-RCO-GGUF-IQ3_XXS.gguf",
+    "--expert-cache", "auto",
+    "--vram-reserve-mib", "512",
+    "--prefill", "auto",
+    "--max-context", "262144",
+    "--kv", "int8",
+    "--spec", "5",
+    "--draft-conf", "0.25"
+  ],
+  "env": {
+    "LD_LIBRARY_PATH": "<rocm-site>/lib:<rocm-site>/lib:/usr/lib/wsl/lib",
+    "STRATA_LIB_DIRS_FIRST": "1",
+    "HSA_ENABLE_DXG_DETECTION": "1",
+    "CUDA_DEVICE_ORDER": "PCI_BUS_ID",
+    "ROCM_SITE": "<rocm-site>",
+    "ROCM_PATH": "<rocm-site>/lib",
+    "HIP_PATH": "<rocm-site>/lib",
+    "HIP_DEVICE_LIB_PATH": "<rocm-site>/lib/llvm/amdgcn",
+    "ROCBLAS_TENSILE_LIBPATH": "<rocm-site>/lib/rocblas/library"
+  }
+}

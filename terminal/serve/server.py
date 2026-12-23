@@ -72,6 +72,7 @@ from serve.server_parts.anthropic_api import (  # noqa: F401  (moved unchanged, 
 )
 from serve.server_parts.base import (  # noqa: F401  (moved unchanged, file split)
     ANSWER_RESERVE_MIN,
+    WRAP_MAX_TOKENS,
     INKLING_ROOM_MIN_CAP,
     NO_ANSWER_LENGTH,
     NO_ANSWER_STOP,
@@ -6625,6 +6626,7 @@ class Service:
         # (the request's or the answer room's) applies to every request: the parser reports the hidden block (`reasoning_now`)
         think_budget = thinking or self.inkling
         budget = self.reasoning_budget(sampling, announce=True) if think_budget else None
+        small_room = False                        # #530: the budget below is the smallest split (a small max_tokens), not one of its own
         room_cap = INKLING_ROOM_MIN_CAP if self.inkling else ANSWER_ROOM_MIN_CAP     # Inkling: whatever max_tokens, the answer keeps its share
         if think_budget and not budget and self.answer_room and max_new and max_new >= room_cap:
             # 0.1.45: max_tokens counts the thinking too.  A client that caps the reply at 8192 (the desktop agent's
@@ -6645,6 +6647,16 @@ class Service:
                     print(f"[strata] thinking capped at {max_new - reserve} of max_tokens {max_new} to leave room for "
                           f"the answer (budget {budget})", flush=True)
                 budget = max(1, max_new - reserve)
+        if think_budget and not budget and self.answer_room and max_new and max_new < room_cap:
+            # #530: a max_tokens below the answer room's floor (the readiness probe's 1, a few-token cap) left the
+            # thinking the whole reply, which then ended while still thinking and had no answer.  The smallest split
+            # instead: 1 token to think, the rest for the answer.  (#984's reserve would cut that split again, so
+            # this comes after it.)  At max_tokens 1 even the close cannot fit, so a thinking request skips thinking
+            # (parser state content) and the token goes straight to the answer.
+            small_room = True
+            budget = max_new - 1
+            if not budget and thinking and not self.inkling:
+                thinking = False
         parser = self.parser_cls(thinking=thinking, tools=with_history_tools(tools, sampling), stream_tools=True,
                                  recover=self.tool_call_recovery, declared_only=declared_only,
                                  deferred=deferred or self.undeclared_tool_calls == "call")   # #4622: opt-in, as for a deferred tool
@@ -7144,7 +7156,10 @@ class Service:
                                     opener = INKLING_ANSWER_OPENER
                             else:
                                 budget = st["thinking_budget"] = None
-                            text = (getattr(parser, "wrap_up", None) or REASONING_WRAP_UP.replace(THINK_END, self.think_end)) + opener + (force or "")
+                            # #530: a small max_tokens (the readiness probe's 1, a cap of a few tokens) leaves no room for
+                            # the wrap-up's sentence: the model's own close alone (below WRAP_MAX_TOKENS) is the wrap-up.
+                            wrap_text = REASONING_WRAP_UP if not small_room or (max_new or 0) >= WRAP_MAX_TOKENS else REASONING_CLOSE
+                            text = (getattr(parser, "wrap_up", None) or wrap_text.replace(THINK_END, self.think_end)) + opener + (force or "")
                         else:
                             text = ("" if self.nemochonk else "\n" * (2 - (len(tail) - len(tail.rstrip("\n"))))) + force      # NemoChonk writes [TOOL_CALLS] straight after [/THINK]: no Qwen-style blank line
                         force = None
